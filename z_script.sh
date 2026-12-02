@@ -24,13 +24,14 @@ docker compose run --rm \
 # ---------- 2. testar o S6 ----------
 # simular o A6 pedindo síntese (o s6 precisa estar rodando)
 docker compose exec s6 python3 -m ods_bus.debug synth ALUNO BANCO
+docker compose exec s6 python3 -m ods_bus.debug synth ALUNO BANCO --full
 docker compose exec s6 python3 -m ods_bus.debug synth ALUNO BANCO --marker INTERROGATIVA_SN
 
 # ver o que o I4 está publicando (terminal separado)
-docker compose exec s6 python3 -m ods_bus.debug tail ods.i4.sign ods.i4.facial_marker --max 30 --timeout 120
+docker compose exec s6 python3 -m ods_bus.debug tail ods.i4.sign ods.i4.facial_marker --max 30 --timeout 120 --full --truncate 3
 
 # ver as replies do próprio S6
-docker compose exec s6 python3 -m ods_bus.debug tail ods.s6.synthesis.reply --from-start --max 5 --timeout 60
+docker compose exec s6 python3 -m ods_bus.debug tail ods.s6.synthesis.reply --from-start --max 5 --timeout 60 --full --truncate 3
 
 # ---------- 3. shell ----------
 docker compose exec s6 bash            # no container em execução
