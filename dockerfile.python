@@ -1,0 +1,12 @@
+FROM python:3.11-slim
+ARG REQS
+WORKDIR /app
+COPY ${REQS} requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY ods_bus/ ods_bus/
+COPY feature_extraction/ feature_extraction/
+COPY schema/ schema/
+COPY synthesis/ synthesis/
+COPY s6_pipeline.py bus_service.py ./
+COPY lexicon_parquet/ lexicon_parquet/
