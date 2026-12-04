@@ -1,36 +1,36 @@
 """
 s6_synthesis/bus_service.py
 =============================
-S6 no barramento: atende `ods.s6.synthesis.command` (vindo de A6) e publica
-`ods.s6.synthesis.reply` com correlation_id = message_id do comando.
-
-A trajetória NÃO vai na reply (convenção: conteúdo grande vai por URI). O S6
-grava o KEYPOINT_SEQUENCE num arquivo e devolve `trajectory_ref`.
+S6 no barramento: atende `ods.s6.synthesis.command` (vindo de A6), publica a
+trajetória completa (`KEYPOINT_SEQUENCE`) em `ods.s6.synthesis.trajectory` e
+responde em `ods.s6.synthesis.reply` com `correlation_id = message_id` do
+comando e `trajectory_id` apontando para o evento publicado.
 
 Uso:
-    python -m s6_synthesis.bus_service --lexicon-dir lexicon \
-        --trajectory-dir trajectories --lexicon-version lexicon-a6-1.3
+    python bus_service.py --lexicon-dir lexicon_parquet \
+        --lexicon-version lexicon-a6-1.3
 """
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
-import json
 import logging
-import os
 import unicodedata
 import uuid
-from pathlib import Path
 from typing import Any
 
-from ods_bus.client import BusError, BusProducer, CommandService
+from ods_bus.client import BusError, BusProducer, CommandService, ensure_topics, topic_for
+from ods_bus.envelope import SequenceCounter, build_message
 from ods_bus.keypoints import to_spec_frame
 from s6_pipeline import S6SynthesisPipeline
 from synthesis.synthesizer import synthesize
 
 COMPONENT = "S6"
 COMMAND_SCHEMA = "ods.s6.synthesis.command"
+TRAJECTORY_SCHEMA = "ods.s6.synthesis.trajectory"
+
+log = logging.getLogger("s6.bus_service")
 
 # Conjunto fechado de marcadores (exemplo do artefato LEXICON na spec, seção 8).
 # Quando existir o artefato LEXICON publicado por A6, ler daí.
@@ -45,33 +45,57 @@ def _norm(text: str) -> str:
     return "".join(c for c in decomposed if unicodedata.category(c) != "Mn").upper().strip()
 
 
-class TrajectoryStore:
-    """Grava o KEYPOINT_SEQUENCE em disco e devolve a URI s6://trajectories/...
-    Quem consome (A6) precisa enxergar essa pasta (volume compartilhado) até
-    existir um registro de artefatos (B5)."""
 
-    def __init__(self, directory: str | Path):
-        self.dir = Path(directory)
-        self.dir.mkdir(parents=True, exist_ok=True)
+class TrajectoryPublisher:
+    """Publica o KEYPOINT_SEQUENCE diretamente no barramento."""
 
-    def save(self, data: dict[str, Any]) -> str:
-        name = f"{uuid.uuid4().hex[:12]}.json"
-        tmp = self.dir / f"{name}.tmp"
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.dir / name)  # nunca expõe arquivo pela metade
-        return f"s6://trajectories/{name}"
+    def __init__(self, producer: BusProducer):
+        self.producer = producer
+        self._seq = SequenceCounter()
+
+    def publish(self, data: dict[str, Any], msg: dict[str, Any]) -> str:
+        trajectory_id = str(uuid.uuid4())
+        session_id = msg.get("session_id") or msg["message_id"]
+        seq = self._seq.next(COMPONENT, session_id)
+
+        envelope = build_message(
+            message_type="event",
+            schema=TRAJECTORY_SCHEMA,
+            producer=COMPONENT,
+            payload={
+                "trajectory_id": trajectory_id,
+                **data,
+            },
+            profile="EV-SERVICO",
+            captured_at=msg["published_at"],
+            session_id=session_id,
+            sequence=seq,
+        )
+
+        self.producer.publish(envelope)
+        self.producer.flush(5.0)
+        log.info(
+            "trajetória publicada: schema=%s trajectory_id=%s session_id=%s seq=%d frames=%s fps=%s",
+            TRAJECTORY_SCHEMA,
+            trajectory_id,
+            session_id,
+            seq,
+            data.get("frame_count"),
+            data.get("fps"),
+        )
+        return trajectory_id
 
 
 class S6BusService:
     def __init__(
         self,
         pipeline: S6SynthesisPipeline,
-        store: TrajectoryStore,
+        trajectory_publisher: TrajectoryPublisher,
         lexicon_version: str,
         markers: frozenset[str] = DEFAULT_MARKERS,
     ):
         self.pipeline = pipeline
-        self.store = store
+        self.trajectory_publisher = trajectory_publisher
         self.lexicon_version = lexicon_version
         self.markers = markers
         self._lookup = {_norm(label): label for label in pipeline.lexicon}
@@ -139,19 +163,28 @@ class S6BusService:
                 )
 
         frame_count = len(out.keypoints)
-        ref = self.store.save(
+        trajectory_id = self.trajectory_publisher.publish(
             {
                 "fps": cfg.fps,
                 "frame_count": frame_count,
                 "coordinates": "NORMALIZED",
                 "frames": [to_spec_frame(f) for f in out.keypoints],
-            }
+            },
+            msg,
+        )
+        log.info(
+            "síntese concluída: msg_id=%s glosses=%s unknown=%s frames=%d trajectory_id=%s",
+            msg.get("message_id"),
+            glosses,
+            unknown,
+            frame_count,
+            trajectory_id,
         )
         return {
             "fps": cfg.fps,
             "frame_count": frame_count,
             "duration_ms": int(round(frame_count / cfg.fps * 1000)),
-            "trajectory_ref": ref,
+            "trajectory_id": trajectory_id,
             "segments": segments,
             "facial_markers": facial_markers,
             "unknown_signs": unknown,
@@ -162,7 +195,6 @@ def main():
     parser = argparse.ArgumentParser(description="S6 no barramento (síntese de Libras).")
     parser.add_argument("--lexicon-dir", default="lexicon")
     parser.add_argument("--lexicon-version", default="lexicon-a6-1.3")
-    parser.add_argument("--trajectory-dir", default="trajectories")
     parser.add_argument("--group-id", default="S6-synthesis")
     parser.add_argument("--bootstrap", default=None, help="Sobrescreve ODS_KAFKA_BOOTSTRAP")
     parser.add_argument("--offset-reset", default="latest", choices=["latest", "earliest"])
@@ -172,13 +204,24 @@ def main():
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
+    ensure_topics([topic_for(TRAJECTORY_SCHEMA)], bootstrap=args.bootstrap)
     pipeline = S6SynthesisPipeline(args.lexicon_dir, transition_frames=args.transition_frames, fps=args.fps)
-    service = S6BusService(pipeline, TrajectoryStore(args.trajectory_dir), args.lexicon_version)
+    producer = BusProducer(
+        args.bootstrap,
+        extra_conf={"compression.type": "gzip", "message.max.bytes": 5242880},
+    )
+
+    service = S6BusService(
+        pipeline,
+        TrajectoryPublisher(producer),
+        args.lexicon_version,
+    )
+
     CommandService(
         component=COMPONENT,
         group_id=args.group_id,
         handlers={COMMAND_SCHEMA: service.handle_synthesis},
-        producer=BusProducer(args.bootstrap),
+        producer=producer,
         bootstrap=args.bootstrap,
         auto_offset_reset=args.offset_reset,
     ).run()

@@ -30,15 +30,13 @@ docker compose exec s6 python3 -m ods_bus.debug synth ALUNO BANCO --marker INTER
 # ver o que o I4 está publicando (terminal separado)
 docker compose exec s6 python3 -m ods_bus.debug tail ods.i4.sign ods.i4.facial_marker --max 30 --timeout 120 --full --truncate 3
 
-# ver as replies do próprio S6
+# ver as replies e trajetórias publicadas pelo S6
 docker compose exec s6 python3 -m ods_bus.debug tail ods.s6.synthesis.reply --from-start --max 5 --timeout 60 --full --truncate 3
+docker compose exec s6 python3 -m ods_bus.debug tail ods.s6.synthesis.trajectory --from-start --max 5 --timeout 60 --full --truncate 3
 
 # ---------- 3. shell ----------
 docker compose exec s6 bash            # no container em execução
 docker compose run --rm s6 bash        # container novo e descartável
-
-# ---------- 4. ver trajetórias geradas ----------
-docker compose exec s6 ls -lh /data/trajectories
 
 # ---------- ao terminar (crédito do GCP) ----------
 docker compose stop s6

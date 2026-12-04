@@ -74,7 +74,10 @@ def _resumo(msg: dict) -> str:
     if schema == "ods.s6.synthesis.reply":
         return (f"status={p.get('status')} segments="
                 f"{[s['sign'] for s in p.get('segments', []) if not s['is_transition']]} "
-                f"unknown={p.get('unknown_signs')} ref={p.get('trajectory_ref')}")
+                f"unknown={p.get('unknown_signs')} trajectory_id={p.get('trajectory_id')}")
+    if schema == "ods.s6.synthesis.trajectory":
+        return (f"trajectory_id={p.get('trajectory_id')} "
+                f"frames={p.get('frame_count')} fps={p.get('fps')}")
     if schema == "ods.i4.sign":
         return f"sign={p.get('sign')} conf={p.get('confidence')}"
     if schema == "ods.i4.facial_marker":

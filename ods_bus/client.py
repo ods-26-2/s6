@@ -142,6 +142,7 @@ class CommandService:
         self.component = component
         self.handlers = handlers
         self.producer = producer
+        self._bootstrap = bootstrap
         self._stop = False
         # Comandos já atendidos: se o mesmo message_id chegar de novo (A6
         # reenviou porque perdeu a reply), reenvia a MESMA reply em vez de
@@ -170,9 +171,7 @@ class CommandService:
         
         topics = [topic_for(s) for s in self.handlers]
         topics += [topic_for(reply_schema(s)) for s in self.handlers]
-        ensure_topics(topics)
-        self._consumer.subscribe([topic_for(s) for s in self.handlers])
-        
+        ensure_topics(topics, bootstrap=self._bootstrap)
         self._consumer.subscribe([topic_for(s) for s in self.handlers])
         log.info("%s ouvindo %s", self.component, sorted(self.handlers))
         try:
@@ -231,3 +230,4 @@ class CommandService:
             self._replies.popitem(last=False)
         self.producer.publish(reply, key=mid)
         self.producer.flush(5.0)
+        log.info("reply publicada: schema=%s correlation_id=%s status=%s", reply["schema"], mid, payload["status"])
