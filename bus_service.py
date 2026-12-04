@@ -168,7 +168,14 @@ class S6BusService:
                 "fps": cfg.fps,
                 "frame_count": frame_count,
                 "coordinates": "NORMALIZED",
-                "frames": [to_spec_frame(f) for f in out.keypoints],
+                # "frames": [to_spec_frame(f) for f in out.keypoints],
+                "frames": [
+                            {
+                                "frame_index": i,
+                                **to_spec_frame(frame),
+                            }
+                            for i, frame in enumerate(out.keypoints)
+                        ],
             },
             msg,
         )
