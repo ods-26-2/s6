@@ -200,7 +200,7 @@ class S6BusService:
 
 def main():
     parser = argparse.ArgumentParser(description="S6 no barramento (síntese de Libras).")
-    parser.add_argument("--lexicon-dir", default="lexicon")
+    parser.add_argument("--lexicon-dir", default="calibragem")
     parser.add_argument("--lexicon-version", default="lexicon-a6-1.3")
     parser.add_argument("--group-id", default="S6-synthesis")
     parser.add_argument("--bootstrap", default=None, help="Sobrescreve ODS_KAFKA_BOOTSTRAP")

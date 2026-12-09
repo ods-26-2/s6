@@ -31,8 +31,9 @@ docker compose exec s6 python3 -m ods_bus.debug synth ALUNO BANCO --marker INTER
 docker compose exec s6 python3 -m ods_bus.debug tail ods.i4.sign ods.i4.facial_marker --max 30 --timeout 120 --full --truncate 3
 
 # ver as replies e trajetórias publicadas pelo S6
-docker compose exec s6 python3 -m ods_bus.debug tail ods.s6.synthesis.reply --from-start --max 5 --timeout 60 --full --truncate 3
-docker compose exec s6 python3 -m ods_bus.debug tail ods.s6.synthesis.trajectory --from-start --max 5 --timeout 60 --full --truncate 3
+# docker compose exec s6 python3 -m ods_bus.debug tail ods.s6.synthesis.reply --from-start --max 5 --timeout 60 --full --truncate 3
+docker compose exec s6 python3 -m ods_bus.debug tail ods.s6.synthesis.trajectory --max 5 --timeout 60 --full --truncate 3 --from-start
+docker compose exec s6 python3 -m ods_bus.debug tail ods.s6.synthesis.command    --max 5 --timeout 60 --full --truncate 3 --from-start
 
 # ---------- 3. shell ----------
 docker compose exec s6 bash            # no container em execução

@@ -10,3 +10,4 @@ COPY schema/ schema/
 COPY synthesis/ synthesis/
 COPY s6_pipeline.py bus_service.py ./
 COPY lexicon_parquet/ lexicon_parquet/
+COPY calibragem/ calibragem/

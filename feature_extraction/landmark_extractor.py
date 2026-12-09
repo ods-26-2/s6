@@ -441,10 +441,64 @@ def save_landmark_sequence(
     return out_path
 
 
+def _load_calibragem_sequence(
+    df: pd.DataFrame, path: str | Path
+) -> tuple[np.ndarray, str, str, str]:
+    """Lê parquet no formato de calibragem (`sinal`, `usuario`, `repeticao`,
+    `quadro`, `maos_0..125`, `pose_0..131`) e projeta no vetor de features
+    padrão de S6 (`LandmarkExtractionConfig`)."""
+    group_cols = [c for c in ("usuario", "repeticao") if c in df.columns]
+    if group_cols:
+        groups = [g for _, g in df.groupby(group_cols, sort=True)]
+        groups.sort(key=len)
+        rep_df = groups[len(groups) // 2]
+    else:
+        rep_df = df
+
+    rep_df = rep_df.sort_values("quadro")
+    n_frames = len(rep_df)
+
+    cfg = LandmarkExtractionConfig()
+    sequence = np.zeros((n_frames, cfg.feature_dim), dtype=np.float32)
+
+    pose_cols = [f"pose_{i}" for i in range(POSE_DIM)]
+    if all(c in rep_df.columns for c in pose_cols):
+        sequence[:, :POSE_DIM] = np.nan_to_num(
+            rep_df[pose_cols].to_numpy(dtype=np.float32), nan=0.0
+        )
+
+    maos_cols = [f"maos_{i}" for i in range(2 * HAND_DIM)]
+    if all(c in rep_df.columns for c in maos_cols):
+        sequence[:, POSE_DIM : POSE_DIM + 2 * HAND_DIM] = np.nan_to_num(
+            rep_df[maos_cols].to_numpy(dtype=np.float32), nan=0.0
+        )
+
+    class_label = (
+        str(rep_df["sinal"].iloc[0])
+        if "sinal" in rep_df.columns
+        else Path(path).stem
+    )
+    signer_id = (
+        str(rep_df["usuario"].iloc[0])
+        if "usuario" in rep_df.columns
+        else "calibragem"
+    )
+    rep_tag = (
+        f"-rep{rep_df['repeticao'].iloc[0]}"
+        if "repeticao" in rep_df.columns
+        else ""
+    )
+    video_id = f"{Path(path).stem}{rep_tag}"
+    return sequence, video_id, class_label, signer_id
+
+
 def load_landmark_sequence(path: str | Path) -> tuple[np.ndarray, str, str, str]:
     """Lê de volta (sequence, video_id, class_label, signer_id) de um
-    parquet gerado por `save_landmark_sequence`."""
+    parquet gerado por `save_landmark_sequence` ou no formato de calibragem."""
     df = pd.read_parquet(path)
+    if "frame_idx" not in df.columns and "quadro" in df.columns:
+        return _load_calibragem_sequence(df, path)
+
     df = df.sort_values("frame_idx")
 
     video_id = str(df["video_id"].iloc[0])

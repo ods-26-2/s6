@@ -32,7 +32,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from pipeline.feature_extraction.landmark_extractor import (
+from feature_extraction.landmark_extractor import (
     load_landmark_sequence,
     save_landmark_sequence,
 )

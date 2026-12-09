@@ -72,6 +72,7 @@ def main():
     pipeline = S6SynthesisPipeline(
         args.lexicon_dir, transition_frames=args.transition_frames, fps=args.fps
     )
+    
     output = pipeline.synthesize(args.comando)
     print(output.to_json(indent=2))
 
